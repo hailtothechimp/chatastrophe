@@ -3,6 +3,7 @@
 
 var KEYCHAIN_KEY = "ANTHROPIC_API_KEY";
 var MODEL = "claude-sonnet-4-6";
+var LOG_FILE = "Boston Translations.txt";
 
 var SYSTEM = [
   "You are a Boston accent translator. Convert any text into a thick, authentic Boston accent in written form.",
@@ -34,15 +35,30 @@ async function setup() {
   return key;
 }
 
+// If clipboard has text, offer to use it (avoids the tiny text field).
+// Otherwise fall back to manual entry.
 async function getInput() {
-  var a = new Alert();
-  a.title = "Boston Accent Translator";
-  a.message = "Type somethin normal. Get it back wicked Boston.";
-  a.addTextField("I am going to park the car near Harvard.");
-  a.addAction("Translate");
-  a.addCancelAction("Cancel");
-  if (await a.present() === -1) return null;
-  return a.textFieldValue(0).trim();
+  var clip = Pasteboard.paste();
+  if (clip && clip.trim().length > 0) {
+    var preview = clip.trim().slice(0, 80) + (clip.trim().length > 80 ? "..." : "");
+    var a = new Alert();
+    a.title = "Translate clipboard?";
+    a.message = preview;
+    a.addAction("Yes");
+    a.addAction("Type instead");
+    a.addCancelAction("Cancel");
+    var choice = await a.present();
+    if (choice === -1) return null;
+    if (choice === 0) return clip.trim();
+  }
+  var a2 = new Alert();
+  a2.title = "Boston Accent Translator";
+  a2.message = "Type somethin normal. Get it back wicked Boston.";
+  a2.addTextField("I am going to park the car near Harvard.");
+  a2.addAction("Translate");
+  a2.addCancelAction("Cancel");
+  if (await a2.present() === -1) return null;
+  return a2.textFieldValue(0).trim();
 }
 
 async function translate(key, text) {
@@ -66,13 +82,38 @@ async function translate(key, text) {
   return block.text;
 }
 
-async function showResult(text) {
-  var a = new Alert();
-  a.title = "Yah Boston Translation";
-  a.message = text;
-  a.addAction("Copy");
-  a.addAction("Done");
-  if (await a.present() === 0) Pasteboard.copyString(text);
+// Auto-copy to clipboard and append to a log file in iCloud Drive,
+// then display in a scrollable web view — no button tapping required.
+async function showResult(original, result) {
+  // 1. Auto-copy
+  Pasteboard.copyString(result);
+
+  // 2. Append to log file (newest first)
+  var fm = FileManager.iCloud();
+  var path = fm.joinPath(fm.documentsDirectory(), LOG_FILE);
+  var stamp = new Date().toLocaleString();
+  var entry = "== " + stamp + " ==\n\nOriginal:\n" + original + "\n\nBoston:\n" + result + "\n\n";
+  var existing = fm.fileExists(path) ? fm.readString(path) : "";
+  fm.writeString(path, entry + existing);
+
+  // 3. Show in scrollable web view
+  var html = [
+    "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'>",
+    "<style>",
+    "body{font-family:-apple-system,sans-serif;padding:20px 24px;background:#f9f9f9;color:#111}",
+    "h2{font-size:17px;color:#888;margin:0 0 12px}",
+    "p{font-size:19px;line-height:1.6;background:#fff;padding:16px;border-radius:12px;margin:0 0 20px;box-shadow:0 1px 4px rgba(0,0,0,.08)}",
+    ".note{font-size:13px;color:#aaa;text-align:center}",
+    "</style></head><body>",
+    "<h2>Original</h2><p>" + original.replace(/&/g,"&amp;").replace(/</g,"&lt;") + "</p>",
+    "<h2>Boston</h2><p>" + result.replace(/&/g,"&amp;").replace(/</g,"&lt;") + "</p>",
+    "<p class='note'>Copied to clipboard. Saved to<br><em>Boston Translations.txt</em> in iCloud Drive.</p>",
+    "</body></html>"
+  ].join("");
+
+  var wv = new WebView();
+  await wv.loadHTML(html);
+  await wv.present(false);
 }
 
 async function showError(e) {
@@ -89,7 +130,7 @@ try {
     var text = await getInput();
     if (text) {
       var result = await translate(key, text);
-      await showResult(result);
+      await showResult(text, result);
     }
   }
 } catch (e) {
