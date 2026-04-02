@@ -1,9 +1,14 @@
 // Boston Accent Translator for Scriptable
-// Import via: scriptable:///import?url=https://raw.githubusercontent.com/hailtothechimp/chatastrophe/claude/scriptable-boston-translator-0hibV/scriptable/boston-translator.js
 
 var KEYCHAIN_KEY = "ANTHROPIC_API_KEY";
 var MODEL = "claude-sonnet-4-6";
 var LOG_FILE = "Boston Translations.txt";
+var SCRIPT_URL = [
+  "https://raw.githubusercontent.com",
+  "/hailtothechimp/chatastrophe",
+  "/claude/scriptable-boston-translator-0hibV",
+  "/scriptable/boston-translator.js"
+].join("");
 
 var SYSTEM = [
   "You are a Boston accent translator. Convert any text into a thick, authentic Boston accent in written form.",
@@ -20,6 +25,27 @@ var SYSTEM = [
   "- Output ONLY the translated text. No explanation, no quotes."
 ].join("\n");
 
+// Silently fetch latest version from GitHub and overwrite this file if changed.
+// Returns false if an update was installed (caller should call Script.complete()).
+async function checkForUpdate() {
+  try {
+    var req = new Request(SCRIPT_URL);
+    var latest = await req.loadString();
+    var fm = FileManager.iCloud();
+    var current = fm.readString(module.filename);
+    if (latest.trim() === current.trim()) return true;
+    fm.writeString(module.filename, latest);
+    var a = new Alert();
+    a.title = "Script updated!";
+    a.message = "Boston Translator was updated. Run it again to use the new version.";
+    a.addAction("OK");
+    await a.present();
+    return false;
+  } catch (e) {
+    return true; // update check failed — continue normally
+  }
+}
+
 async function setup() {
   if (Keychain.contains(KEYCHAIN_KEY)) return Keychain.get(KEYCHAIN_KEY);
   var a = new Alert();
@@ -35,8 +61,6 @@ async function setup() {
   return key;
 }
 
-// If clipboard has text, offer to use it (avoids the tiny text field).
-// Otherwise fall back to manual entry.
 async function getInput() {
   var clip = Pasteboard.paste();
   if (clip && clip.trim().length > 0) {
@@ -82,13 +106,9 @@ async function translate(key, text) {
   return block.text;
 }
 
-// Auto-copy to clipboard and append to a log file in iCloud Drive,
-// then display in a scrollable web view — no button tapping required.
 async function showResult(original, result) {
-  // 1. Auto-copy
   Pasteboard.copyString(result);
 
-  // 2. Append to log file (newest first)
   var fm = FileManager.iCloud();
   var path = fm.joinPath(fm.documentsDirectory(), LOG_FILE);
   var stamp = new Date().toLocaleString();
@@ -96,18 +116,17 @@ async function showResult(original, result) {
   var existing = fm.fileExists(path) ? fm.readString(path) : "";
   fm.writeString(path, entry + existing);
 
-  // 3. Show in scrollable web view
   var html = [
     "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'>",
     "<style>",
     "body{font-family:-apple-system,sans-serif;padding:20px 24px;background:#f9f9f9;color:#111}",
-    "h2{font-size:17px;color:#888;margin:0 0 12px}",
-    "p{font-size:19px;line-height:1.6;background:#fff;padding:16px;border-radius:12px;margin:0 0 20px;box-shadow:0 1px 4px rgba(0,0,0,.08)}",
-    ".note{font-size:13px;color:#aaa;text-align:center}",
+    "h2{font-size:15px;color:#888;margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em}",
+    "p{font-size:19px;line-height:1.6;background:#fff;padding:16px;border-radius:12px;margin:0 0 24px;box-shadow:0 1px 4px rgba(0,0,0,.08)}",
+    ".note{font-size:13px;color:#aaa;text-align:center;margin-top:8px}",
     "</style></head><body>",
-    "<h2>Original</h2><p>" + original.replace(/&/g,"&amp;").replace(/</g,"&lt;") + "</p>",
-    "<h2>Boston</h2><p>" + result.replace(/&/g,"&amp;").replace(/</g,"&lt;") + "</p>",
-    "<p class='note'>Copied to clipboard. Saved to<br><em>Boston Translations.txt</em> in iCloud Drive.</p>",
+    "<h2>Original</h2><p>" + original.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\n/g,"<br>") + "</p>",
+    "<h2>Boston</h2><p>" + result.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\n/g,"<br>") + "</p>",
+    "<p class='note'>Copied to clipboard.<br>Saved to <em>Boston Translations.txt</em> in iCloud Drive.</p>",
     "</body></html>"
   ].join("");
 
@@ -125,12 +144,15 @@ async function showError(e) {
 }
 
 try {
-  var key = await setup();
-  if (key) {
-    var text = await getInput();
-    if (text) {
-      var result = await translate(key, text);
-      await showResult(text, result);
+  var ok = await checkForUpdate();
+  if (ok) {
+    var key = await setup();
+    if (key) {
+      var text = await getInput();
+      if (text) {
+        var result = await translate(key, text);
+        await showResult(text, result);
+      }
     }
   }
 } catch (e) {
