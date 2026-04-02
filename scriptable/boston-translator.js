@@ -1,130 +1,98 @@
-// Boston Accent Translator — Scriptable script for iOS
-// On first run, prompts for your Anthropic API key and stores it in iOS Keychain.
-// Subsequent runs go straight to the input dialog.
+// Boston Accent Translator for Scriptable
+// Import via: scriptable:///import?url=https://raw.githubusercontent.com/hailtothechimp/chatastrophe/claude/scriptable-boston-translator-0hibV/scriptable/boston-translator.js
 
-const KEYCHAIN_KEY = "ANTHROPIC_API_KEY";
-const API_URL = "https://api.anthropic.com/v1/messages";
-const MODEL = "claude-sonnet-4-6";
+var KEYCHAIN_KEY = "ANTHROPIC_API_KEY";
+var MODEL = "claude-sonnet-4-6";
 
-const SYSTEM_PROMPT = `You are a Boston accent translator. Convert any text into a thick, authentic Boston accent in written form.
+var SYSTEM = [
+  "You are a Boston accent translator. Convert any text into a thick, authentic Boston accent in written form.",
+  "",
+  "Rules:",
+  "- Drop the R ONLY after ah vowel sounds: car=cah, park=pahk, Harvard=Hahvahd, water=watah, here=heah, there=theah, where=wheah, yard=yahd, far=fah.",
+  "- Do NOT touch er/ir/ur words at all: work, were, word, bird, first, nurse, her, person, certain, sister, winter. No changes to these words.",
+  "- NEVER add an R to any word that does not already have one.",
+  "- Short o becomes aw: economy=ecawnomy, Boston=Bawston, coffee=cawffee, got=gawt, not=nawt, lobster=lawbstah, stop=stawp, on=awn.",
+  "- Drop terminal G on -ing words: going=goin, parking=pahkin, taking=takin.",
+  "- Use wicked as an intensifier occasionally.",
+  "- Dogs or pets become vahmints.",
+  "- them becomes em.",
+  "- Output ONLY the translated text. No explanation, no quotes."
+].join("\n");
 
-Rules:
-- Drop the R ONLY after "ah" vowel sounds: car=cah, park=pahk, Harvard=Hahvahd, water=watah, here=heah, there=theah, where=wheah, yard=yahd, far=fah.
-- Do NOT touch er/ir/ur words at all. These stay exactly as written: work, were, word, bird, first, nurse, her, person, certain, sister, winter. No changes whatsoever to these words.
-- NEVER add an R to any word that does not already have one.
-- Short "o" becomes "aw": economy=ecawnomy, Boston=Bawston, coffee=cawffee, common=cawmmon, got=gawt, not=nawt, lobster=lawbstah, stop=stawp, on=awn.
-- Drop terminal G on -ing words: going=goin', parking=pahkin', taking=takin'.
-- Use "wicked" as an intensifier occasionally.
-- Dogs or pets become "vahmints".
-- "them" becomes 'em: "I loved them" = "I loved 'em", "give them" = "give 'em".
-- Output ONLY the translated text. No explanation, no quotes.`;
-
-async function getApiKey() {
-  if (Keychain.contains(KEYCHAIN_KEY)) {
-    return Keychain.get(KEYCHAIN_KEY);
-  }
-
-  const setupAlert = new Alert();
-  setupAlert.title = "Anthropic API Key Required";
-  setupAlert.message =
-    "Enter your Anthropic API key. It will be stored securely in iOS Keychain and never leaves your device.";
-  setupAlert.addTextField("sk-ant-...");
-  setupAlert.addAction("Save");
-  setupAlert.addCancelAction("Cancel");
-
-  const choice = await setupAlert.present();
-  if (choice === -1) return null;
-
-  const key = setupAlert.textFieldValue(0).trim();
-  if (!key) throw new Error("API key cannot be empty.");
-
+async function setup() {
+  if (Keychain.contains(KEYCHAIN_KEY)) return Keychain.get(KEYCHAIN_KEY);
+  var a = new Alert();
+  a.title = "API Key Required";
+  a.message = "Enter your Anthropic API key. Saved to iOS Keychain.";
+  a.addTextField("sk-ant-...");
+  a.addAction("Save");
+  a.addCancelAction("Cancel");
+  if (await a.present() === -1) return null;
+  var key = a.textFieldValue(0).trim();
+  if (!key) throw new Error("Key cannot be empty.");
   Keychain.set(KEYCHAIN_KEY, key);
   return key;
 }
 
-async function getInputText() {
-  const inputAlert = new Alert();
-  inputAlert.title = "🦞 Boston Accent Translator";
-  inputAlert.message = "Type somethin' normal. Get it back wicked Boston.";
-  inputAlert.addTextField(
-    "I'm going to take the dogs to the dog park after I park the car."
-  );
-  inputAlert.addAction("Translate it");
-  inputAlert.addCancelAction("Cancel");
-
-  const choice = await inputAlert.present();
-  if (choice === -1) return null;
-
-  return inputAlert.textFieldValue(0).trim();
+async function getInput() {
+  var a = new Alert();
+  a.title = "Boston Accent Translator";
+  a.message = "Type somethin normal. Get it back wicked Boston.";
+  a.addTextField("I am going to park the car near Harvard.");
+  a.addAction("Translate");
+  a.addCancelAction("Cancel");
+  if (await a.present() === -1) return null;
+  return a.textFieldValue(0).trim();
 }
 
-async function callAnthropicAPI(apiKey, userText) {
-  const req = new Request(API_URL);
+async function translate(key, text) {
+  var req = new Request("https://api.anthropic.com/v1/messages");
   req.method = "POST";
   req.headers = {
-    "x-api-key": apiKey,
+    "x-api-key": key,
     "anthropic-version": "2023-06-01",
-    "Content-Type": "application/json",
+    "Content-Type": "application/json"
   };
   req.body = JSON.stringify({
     model: MODEL,
     max_tokens: 1024,
-    system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: userText }],
+    system: SYSTEM,
+    messages: [{ role: "user", content: text }]
   });
-
-  const data = await req.loadJSON();
-
-  if (data.error) {
-    throw new Error(
-      "API error: " + (data.error.message || JSON.stringify(data.error))
-    );
-  }
-
-  const textBlock = (data.content || []).find((b) => b.type === "text");
-  if (!textBlock) throw new Error("Somethin' went sideways — no text in response.");
-
-  return textBlock.text;
+  var data = await req.loadJSON();
+  if (data.error) throw new Error(data.error.message);
+  var block = (data.content || []).find(function(b) { return b.type === "text"; });
+  if (!block) throw new Error("No text in response.");
+  return block.text;
 }
 
-async function showResult(translatedText) {
-  const resultAlert = new Alert();
-  resultAlert.title = "Yah Boston Translation";
-  resultAlert.message = translatedText;
-  resultAlert.addAction("Copy");
-  resultAlert.addAction("Done");
-
-  const choice = await resultAlert.present();
-  if (choice === 0) {
-    Pasteboard.copyString(translatedText);
-  }
+async function showResult(text) {
+  var a = new Alert();
+  a.title = "Yah Boston Translation";
+  a.message = text;
+  a.addAction("Copy");
+  a.addAction("Done");
+  if (await a.present() === 0) Pasteboard.copyString(text);
 }
 
-async function showError(err) {
-  const errAlert = new Alert();
-  errAlert.title = "Somethin' Went Wicked Wrong";
-  errAlert.message = err.message || String(err);
-  errAlert.addAction("OK");
-  await errAlert.present();
+async function showError(e) {
+  var a = new Alert();
+  a.title = "Somethin Went Wrong";
+  a.message = e.message || String(e);
+  a.addAction("OK");
+  await a.present();
 }
-
-// ── Main ──────────────────────────────────────────────────────────────────────
 
 try {
-  const apiKey = await getApiKey();
-  if (!apiKey) {
-    Script.complete();
-  } else {
-    const inputText = await getInputText();
-    if (!inputText) {
-      Script.complete();
-    } else {
-      const translated = await callAnthropicAPI(apiKey, inputText);
-      await showResult(translated);
-      Script.complete();
+  var key = await setup();
+  if (key) {
+    var text = await getInput();
+    if (text) {
+      var result = await translate(key, text);
+      await showResult(result);
     }
   }
-} catch (err) {
-  await showError(err);
-  Script.complete();
+} catch (e) {
+  await showError(e);
 }
+Script.complete();
